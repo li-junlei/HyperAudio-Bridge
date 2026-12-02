@@ -2,6 +2,12 @@ package io.hyperaudio.bridge
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
 import android.os.Build
 import java.io.*
 import java.net.InetSocketAddress
@@ -54,6 +60,22 @@ object Transport {
         }
         throw IOException("响应过长")
     }
+    // Each QR code gets an independent proof recoverable after process restarts.
+    @Synchronized private fun retryProof(pin: String, secret: String): String {
+        val alias = "hyperaudio.pairing-retry.v1"
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key = store.getKey(alias, null) as SecretKey? ?: KeyGenerator
+            .getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").run {
+                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                    .setDigests(KeyProperties.DIGEST_SHA256).build())
+                generateKey()
+            }
+        return Mac.getInstance("HmacSHA256").run {
+            init(key)
+            doFinal((pin + secret).toByteArray(Charsets.US_ASCII)).joinToString("") { "%02x".format(it) }
+        }
+    }
+
     fun pair(text: String): Computer {
         val uri = Uri.parse(text.trim())
         require(uri.scheme == "hyperaudio" && uri.host == "pair") { "请扫描或粘贴电脑显示的配对地址" }
@@ -72,7 +94,7 @@ object Transport {
             catch (e: Exception) { failure = e }
         }
         return (connected ?: throw IOException("未能连接电脑，请确认两端网络互通且电脑防火墙允许连接", failure)).use { socket ->
-            val response = request(socket, JSONObject().put("version", 1).put("op", "pair").put("deviceId", BridgeApp.store.deviceId).put("name", Build.MODEL.take(80)).put("secret", secret))
+            val response = request(socket, JSONObject().put("version", 1).put("op", "pair").put("deviceId", BridgeApp.store.deviceId).put("name", Build.MODEL.take(80)).put("secret", secret).put("retryProof", retryProof(pin, secret)))
             val token = response.getString("token").also { require(it.matches(Regex("[0-9a-f]{64}"))) }
             Computer(id, name, socket.inetAddress.hostAddress ?: host, port, pin, token).also { BridgeApp.store.save(it) }
         }

@@ -31,8 +31,8 @@ rounded.save(assets/'app.png')
 rounded.save(assets/'app.ico',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
 (assets/'app.rc').write_text('''1 ICON "app.ico"
 1 VERSIONINFO
-FILEVERSION 0,6,1,0
-PRODUCTVERSION 0,6,1,0
+FILEVERSION 0,6,2,0
+PRODUCTVERSION 0,6,2,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -44,9 +44,9 @@ BEGIN
     BLOCK "040904b0"
     BEGIN
       VALUE "FileDescription", "HyperAudio Bridge"
-      VALUE "FileVersion", "0.6.1.0"
+      VALUE "FileVersion", "0.6.2.0"
       VALUE "ProductName", "HyperAudio Bridge"
-      VALUE "ProductVersion", "0.6.1"
+      VALUE "ProductVersion", "0.6.2"
       VALUE "OriginalFilename", "hyperaudio.exe"
     END
   END

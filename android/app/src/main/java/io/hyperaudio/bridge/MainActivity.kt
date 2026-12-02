@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                                     })
                                 }
                             }
-                            Panel { StatusLine("音频", "Opus · 48 kHz"); StatusLine("连接", "局域网 · TLS"); StatusLine("版本", "0.5.3") }
+                            Panel { StatusLine("音频", "Opus · 48 kHz"); StatusLine("连接", "局域网 · TLS"); StatusLine("版本", "0.5.4") }
                         }
                     }
                     Spacer(Modifier.height(12.dp))

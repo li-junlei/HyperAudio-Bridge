@@ -7,7 +7,7 @@
 <p align="center">将 HyperOS 手机的媒体音频通过局域网投送到 Windows。</p>
 
 <p align="center">
-  <a href="https://github.com/li-junlei/HyperAudio-Bridge/releases">下载预发布版本</a> ·
+  <a href="https://github.com/li-junlei/HyperAudio-Bridge/releases">下载发行版本</a> ·
   <a href="docs/BUILDING.md">构建指南</a> ·
   <a href="docs/TESTING.md">兼容性与验证</a> ·
   <a href="https://github.com/li-junlei/HyperAudio-Bridge/issues">问题反馈</a>
@@ -34,7 +34,7 @@
 | Windows | x64，需支持当前 GPUI 和系统音频接口；尚未建立完整的 Windows 版本兼容矩阵。 |
 | 网络 | 手机与电脑可直接互通，允许本地发现和应用的入站连接。访客网络、AP 隔离或组播过滤可能阻止发现。 |
 
-当前发行组合：**Android 0.5.3 / Windows 0.6.1**。不支持互联网中继、AirDrop 式附近直连或绕过应用的受保护音频限制。
+当前发行组合：**Android 0.5.4 / Windows 0.6.2**。不支持互联网中继、AirDrop 式附近直连或绕过应用的受保护音频限制。
 
 ## 安装与使用
 
@@ -49,7 +49,7 @@
 
 ## 连接与隐私
 
-配对码包含电脑证书指纹与一次性凭据，应只扫描自己电脑上显示的配对码，不要公开截图或链接。配对码有效期为五分钟，成功使用后失效。
+配对码包含电脑证书指纹与一次性凭据，应只扫描自己电脑上显示的配对码，不要公开截图或链接。配对码有效期为五分钟，首次使用后绑定该手机，有效期内可凭原手机的重试凭据重扫恢复。
 
 音频通过 TLS 在手机与电脑之间直接传输，不依赖云服务。手机固定电脑证书指纹；Windows 使用当前用户的 DPAPI 保护本地身份数据。Root 设备上的其他高权限应用仍可能读取应用私有数据。
 

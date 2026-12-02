@@ -1,5 +1,12 @@
 # 变更记录
 
+## Android 0.5.4 / Windows 0.6.2
+
+- 手机使用 Android Keystore 派生配对重试凭据，接收端验证凭据后才恢复中断的配对。
+- Windows 按 WASAPI 端点 ID 识别默认输出设备，支持切换同名设备。
+- 播放缓冲使用预分配有界队列，减少音频包复制、回调计数开销和静音唤醒。
+- Android 提供 Release APK，Windows 提供 x64 安装包。
+
 ## 首次公开预发布：Android 0.5.3 / Windows 0.6.1
 
 ### Android 0.5.3

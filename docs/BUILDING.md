@@ -9,7 +9,7 @@
 ## Android
 
 ```powershell
-./android/gradlew.bat -p android assembleDebug testDebugUnitTest lintDebug --console=plain
+./android/gradlew.bat -p android assembleRelease testDebugUnitTest lintDebug --console=plain
 ./scripts/build-android.ps1
 ```
 
@@ -42,3 +42,5 @@ cargo build --release --locked --manifest-path windows/HyperAudio.Rust/Cargo.tom
 ## 发布
 
 更新两端各自版本、构建脚本与变更记录；完成自动检查和必要的实机验证后，再生成安装包、校验文件和 Git 标签。未完成的 ROM、音频设备或锁屏验证必须记录在发布说明中，实验版本使用 GitHub Pre-release 标记。不要将整个 `dist/`、本地诊断目录或签名密钥提交到 Git。
+
+Android Release APK 使用构建机器的调试密钥签名。覆盖安装要求新旧 APK 的签名一致。

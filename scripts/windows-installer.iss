@@ -1,5 +1,5 @@
 #define AppName "HyperAudio Bridge"
-#define AppVersion "0.6.1"
+#define AppVersion "0.6.2"
 #define RootDir SourcePath + "..\"
 
 [Setup]
@@ -14,8 +14,8 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
-OutputDir={#RootDir}dist\0.6.1
-OutputBaseFilename=HyperAudioBridge-0.6.1-windows-x64-setup
+OutputDir={#RootDir}dist\0.6.2
+OutputBaseFilename=HyperAudioBridge-0.6.2-windows-x64-setup
 SetupIconFile={#RootDir}windows\HyperAudio.Rust\assets\app.ico
 Compression=lzma2
 SolidCompression=yes
@@ -42,13 +42,13 @@ english.LaunchProgram=Launch HyperAudio Bridge
 Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:ShortcutOptions}"; Flags: unchecked
 
 [Files]
-Source: "{#RootDir}dist\0.6.1\windows\hyperaudio.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RootDir}dist\0.6.2\windows\hyperaudio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RootDir}LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RootDir}NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RootDir}README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RootDir}THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RootDir}dist\0.6.1\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#RootDir}dist\0.6.1\RUST_DEPENDENCIES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RootDir}dist\0.6.2\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#RootDir}dist\0.6.2\RUST_DEPENDENCIES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\hyperaudio.exe"

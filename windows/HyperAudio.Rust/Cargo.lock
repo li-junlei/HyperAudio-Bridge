@@ -3208,12 +3208,13 @@ dependencies = [
 
 [[package]]
 name = "hyperaudio"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "anyhow",
  "base64",
  "chrono",
  "cpal",
+ "crossbeam-queue",
  "embed-resource",
  "gpui",
  "if-addrs",

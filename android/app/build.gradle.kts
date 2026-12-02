@@ -11,10 +11,11 @@ android {
         applicationId = "io.hyperaudio.bridge"
         minSdk = 30
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.5.3"
+        versionCode = 10
+        versionName = "0.5.4"
         testInstrumentationRunner = "io.hyperaudio.bridge.BridgeSmoke"
     }
+    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

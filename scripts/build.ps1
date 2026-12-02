@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
-    $gradleTasks = @('assembleDebug')
+    $gradleTasks = @('assembleRelease')
     if (-not $SkipTests) { $gradleTasks += @('testDebugUnitTest', 'lintDebug') }
     $gradle = if ($env:GRADLE_HOME) { Join-Path $env:GRADLE_HOME 'bin/gradle.bat' } else { "$projectRoot/android/gradlew.bat" }
     & $gradle -p android @gradleTasks --console=plain
@@ -12,7 +12,7 @@ try {
         cargo test --locked --manifest-path windows/HyperAudio.Rust/Cargo.toml
         if ($LASTEXITCODE -ne 0) { throw 'Windows 测试失败' }
     }
-    $destination = Join-Path $projectRoot 'dist/0.6.1'
+    $destination = Join-Path $projectRoot 'dist/0.6.2'
     New-Item -ItemType Directory -Force $destination | Out-Null
     cargo build --release --locked --manifest-path windows/HyperAudio.Rust/Cargo.toml
     if ($LASTEXITCODE -ne 0) { throw 'Windows 打包失败' }
@@ -23,8 +23,8 @@ try {
     $androidVersion = $Matches[1]
     $androidDestination = Join-Path $projectRoot "dist/$androidVersion"
     New-Item -ItemType Directory -Force $androidDestination | Out-Null
-    $apk = Join-Path $androidDestination "HyperAudio-$androidVersion-debug.apk"
-    Copy-Item -LiteralPath 'android/app/build/outputs/apk/debug/app-debug.apk' -Destination $apk
+    $apk = Join-Path $androidDestination "HyperAudio-$androidVersion-release.apk"
+    Copy-Item -LiteralPath 'android/app/build/outputs/apk/release/app-release.apk' -Destination $apk
     $apkHash = Get-FileHash $apk -Algorithm SHA256
     '{0}  {1}' -f $apkHash.Hash.ToLowerInvariant(), [IO.Path]::GetFileName($apk) | Set-Content "$apk.sha256" -Encoding utf8
     Copy-Item -LiteralPath 'README.md', 'THIRD_PARTY_NOTICES.md', 'LICENSE', 'NOTICE' -Destination $destination

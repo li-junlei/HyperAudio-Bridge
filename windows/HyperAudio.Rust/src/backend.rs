@@ -29,9 +29,14 @@ struct Active {
     key: String,
     stop: watch::Sender<bool>,
 }
+struct PairingCode {
+    secret: String,
+    expires: Instant,
+    claimed_by: Option<(String, Option<String>)>,
+}
 struct State {
     identity: Identity,
-    secret: Option<(String, Instant)>,
+    secret: Option<PairingCode>,
     active: Option<Active>,
     status: String,
     frames: u64,
@@ -158,7 +163,11 @@ impl Backend {
         }
         let mut s = self.state.lock().unwrap();
         let secret = random_hex(32);
-        s.secret = Some((secret.clone(), Instant::now() + Duration::from_secs(300)));
+        s.secret = Some(PairingCode {
+            secret: secret.clone(),
+            expires: Instant::now() + Duration::from_secs(300),
+            claimed_by: None,
+        });
         let mut uri = url::Url::parse("hyperaudio://pair")?;
         uri.query_pairs_mut()
             .append_pair("host", &hosts[0])
@@ -231,27 +240,56 @@ impl Backend {
         if op == "pair" {
             let offered = protocol::required(&request, "secret", 64)?;
             let name = protocol::required(&request, "name", 80)?;
+            let proof = request
+                .get("retryProof")
+                .map(|value| -> Result<&str> {
+                    let value = value.as_str().context("Invalid retry proof")?;
+                    if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        bail!("Invalid retry proof");
+                    }
+                    Ok(value)
+                })
+                .transpose()?;
             let token = {
                 let mut s = self.state.lock().unwrap();
-                let (secret, until) = s.secret.as_ref().context("配对码已使用或失效")?;
-                if Instant::now() > *until
-                    || !bool::from(secret.as_bytes().ct_eq(offered.as_bytes()))
+                let code = s.secret.as_ref().context("配对码已使用或失效")?;
+                if Instant::now() >= code.expires
+                    || !bool::from(code.secret.as_bytes().ct_eq(offered.as_bytes()))
                 {
                     bail!("配对码无效或过期");
                 }
-                let token = random_hex(32);
-                let mut next = s.identity.clone();
-                next.phones.insert(
-                    id,
-                    Phone {
-                        name,
-                        token: token.clone(),
-                    },
-                );
-                next.save()?;
-                s.identity = next;
-                s.secret = None;
-                token
+                if let Some((owner, original)) = &code.claimed_by {
+                    let matches =
+                        original
+                            .as_deref()
+                            .zip(proof)
+                            .is_some_and(|(expected, supplied)| {
+                                bool::from(expected.as_bytes().ct_eq(supplied.as_bytes()))
+                            });
+                    if owner != &id || !matches {
+                        bail!("Invalid pairing retry");
+                    }
+                    s.identity
+                        .phones
+                        .get(&id)
+                        .context("设备授权已撤销")?
+                        .token
+                        .clone()
+                } else {
+                    let token = random_hex(32);
+                    let mut next = s.identity.clone();
+                    next.phones.insert(
+                        id.clone(),
+                        Phone {
+                            name,
+                            token: token.clone(),
+                        },
+                    );
+                    next.save()?;
+                    s.identity = next;
+                    s.secret.as_mut().unwrap().claimed_by = Some((id, proof.map(str::to_owned)));
+                    token
+                }
             };
             return protocol::write_json(&mut tls, &json!({"ok":true,"token":token})).await;
         }
@@ -303,7 +341,7 @@ impl Backend {
                     result = timeout(Duration::from_secs(if heartbeat {30} else {3600}), protocol::read_packet(&mut tls, heartbeat)) => {
                         let packet = result??;
                         if !packet.is_empty() {
-                            if let Some(player) = &mut player { player.push(&packet)?; }
+                            if let Some(player) = &mut player { player.push(packet)?; }
                             let mut s = self.state.lock().unwrap(); s.frames += 1;
                             if let Some(player) = &player {
                                 s.decoded = player.stats.decoded.load(Ordering::Relaxed); s.rendered = player.stats.rendered.load(Ordering::Relaxed);
@@ -409,7 +447,7 @@ mod tests {
         client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
         pki_types::{CertificateDer, ServerName, UnixTime},
     };
-    use tokio::io::AsyncWriteExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     #[derive(Debug)]
     struct Pinned(String);
     impl ServerCertVerifier for Pinned {
@@ -488,12 +526,26 @@ mod tests {
             let mut wrong=connect(&backend).await;
             protocol::write_json(&mut wrong,&json!({"version":1,"op":"pair","deviceId":"test","name":"phone","secret":"bad"})).await.unwrap();
             assert!(protocol::read_json(&mut wrong).await.is_err());
+            let proof=random_hex(32);
             let mut pairing=connect(&backend).await;
-            protocol::write_json(&mut pairing,&json!({"version":1,"op":"pair","deviceId":"test","name":"phone","secret":query["secret"]})).await.unwrap();
-            let token=protocol::read_json(&mut pairing).await.unwrap()["token"].as_str().unwrap().to_string();
-            assert_eq!(Identity::load_at(&path).unwrap().phones["test"].token,token);
+            protocol::write_json(&mut pairing,&json!({"version":1,"op":"pair","deviceId":"test","name":"phone","retryProof":proof,"secret":query["secret"]})).await.unwrap();
+            assert_eq!(pairing.read_u8().await.unwrap(), b'{');
+            drop(pairing); // Disconnect before receiving the token.
+            let issued=Identity::load_at(&path).unwrap().phones["test"].token.clone();
+
+            for supplied in [None, Some(random_hex(32))] {
+                let mut message=json!({"version":1,"op":"pair","deviceId":"test","name":"phone","secret":query["secret"]});
+                if let Some(value)=supplied { message["retryProof"]=json!(value); }
+                let mut rejected=connect(&backend).await;
+                protocol::write_json(&mut rejected,&message).await.unwrap();
+                assert!(protocol::read_json(&mut rejected).await.is_err());
+            }
+            let mut retry=connect(&backend).await;
+            protocol::write_json(&mut retry,&json!({"version":1,"op":"pair","deviceId":"test","name":"phone","retryProof":proof,"secret":query["secret"]})).await.unwrap();
+            let token=protocol::read_json(&mut retry).await.unwrap()["token"].as_str().unwrap().to_owned();
+            assert_eq!(issued,token);
             let mut replay=connect(&backend).await;
-            protocol::write_json(&mut replay,&json!({"version":1,"op":"pair","deviceId":"other","name":"phone","secret":query["secret"]})).await.unwrap();
+            protocol::write_json(&mut replay,&json!({"version":1,"op":"pair","deviceId":"other","name":"phone","retryProof":proof,"secret":query["secret"]})).await.unwrap();
             assert!(protocol::read_json(&mut replay).await.is_err());
             let mut unauthorized=connect(&backend).await;
             protocol::write_json(&mut unauthorized,&json!({"version":1,"op":"stream","deviceId":"test","token":"wrong"})).await.unwrap();
@@ -513,6 +565,9 @@ mod tests {
             let event=timeout(Duration::from_secs(2),protocol::read_json(&mut stream)).await.unwrap().unwrap();assert_eq!(event["type"],"stop");
             tokio::time::sleep(Duration::from_millis(100)).await;assert!(backend.snapshot().active.is_none());
             backend.forget("test").unwrap();assert!(Identity::load_at(&path).unwrap().phones.is_empty());
+            let mut retry=connect(&backend).await;
+            protocol::write_json(&mut retry,&json!({"version":1,"op":"pair","deviceId":"test","name":"phone","retryProof":proof,"secret":query["secret"]})).await.unwrap();
+            assert!(protocol::read_json(&mut retry).await.is_err());
             let mut revoked=connect(&backend).await;
             protocol::write_json(&mut revoked,&json!({"version":1,"op":"stream","deviceId":"test","token":token})).await.unwrap();
             assert!(protocol::read_json(&mut revoked).await.is_err());

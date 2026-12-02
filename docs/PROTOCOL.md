@@ -10,7 +10,7 @@
 hyperaudio://pair?host=<IPv4>&port=38471&id=<id>&name=<name>&pin=<sha256>&secret=<random-256-bit>
 ```
 
-URI 是可信带外引导。手机必须从用户自己的 Windows 窗口扫码 / 粘贴；证书指纹不通过未经认证的 mDNS 学习。Windows 每次生成新 URI 立即替换旧凭证，5 分钟过期且首次成功配对后失效。手机固定证书 DER 的 SHA-256，并检查有效期。
+URI 是可信带外引导。手机必须从用户自己的 Windows 窗口扫码 / 粘贴；证书指纹不通过未经认证的 mDNS 学习。Windows 每次生成新 URI 立即替换旧凭证，5 分钟过期，首次使用后绑定该手机，有效期内可重扫取回同一令牌。手机固定证书 DER 的 SHA-256，并检查有效期。
 
 Windows 私钥和手机令牌整体由 DPAPI CurrentUser 加密存于 `%LOCALAPPDATA%/HyperAudio Bridge/identity.dat`。Android 凭证存于应用私有 SharedPreferences，禁用系统备份；在 Root 设备上这不能防御已取得 Root 权限的其他应用。
 
@@ -21,9 +21,11 @@ TLS 1.2 或 1.3，Windows 作为服务器。最多 8 个并发握手，握手 + 
 配对：
 
 ```json
-{"version":1,"op":"pair","deviceId":"<phone uuid>","name":"<phone model>","secret":"<secret>"}
+{"version":1,"op":"pair","deviceId":"<phone uuid>","name":"<phone model>","secret":"<secret>","retryProof":"<per-code 256-bit proof>"}
 {"ok":true,"token":"<random per-phone 256-bit token>"}
 ```
+
+首次配对时，接收端将重试凭据与设备 ID 一并绑定。手机通过 Android Keystore 中的私有 HMAC 密钥、电脑证书指纹和配对码派生凭据。同一码重试须提供相同凭据；省略此字段的旧客户端只可首次配对。
 
 投送：
 

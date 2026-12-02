@@ -3,6 +3,7 @@ use cpal::{
     FromSample, SizedSample,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+use crossbeam_queue::ArrayQueue;
 use opus_decoder::OpusDecoder;
 use std::{
     collections::VecDeque,
@@ -66,11 +67,11 @@ impl PacketQueue {
         (packet, dropped)
     }
 }
-fn append_pcm(queue: &mut VecDeque<[f32; 2]>, samples: &[f32]) -> usize {
-    queue.extend(samples.chunks_exact(2).map(|s| [s[0], s[1]]));
-    let dropped = queue.len().saturating_sub(MAX_PCM_FRAMES);
-    queue.drain(..dropped);
-    dropped
+fn append_pcm(queue: &ArrayQueue<[f32; 2]>, samples: &[f32]) -> usize {
+    samples
+        .chunks_exact(2)
+        .filter(|s| queue.force_push([s[0], s[1]]).is_some())
+        .count()
 }
 pub struct Player {
     pending: Arc<(Mutex<PacketQueue>, Condvar)>,
@@ -97,9 +98,9 @@ impl Player {
                 let mut decoder = OpusDecoder::new(48000, 2).expect("valid fixed Opus format");
                 let mut samples = vec![0.; 5760 * 2];
                 let host = cpal::default_host();
-                let queue = Arc::new(Mutex::new(VecDeque::<[f32; 2]>::new()));
+                let queue = Arc::new(ArrayQueue::new(MAX_PCM_FRAMES));
                 let failed = Arc::new(AtomicBool::new(false));
-                let mut current = String::new();
+                let mut current = None;
                 let mut output = None;
                 let mut next_check = std::time::Instant::now();
                 let mut ready = Some(ready_tx);
@@ -110,11 +111,10 @@ impl Player {
                             let device = host
                                 .default_output_device()
                                 .context("没有可用的音频输出设备")?;
-                            let name = device.name()?;
-                            if output.is_none()
-                                || name != current
-                                || failed.swap(false, Ordering::Relaxed)
-                            {
+                            // WASAPI equality compares IMMDevice endpoint IDs.
+                            let cpal::platform::DeviceInner::Wasapi(endpoint) = device.as_inner();
+                            let restart = failed.swap(false, Ordering::Relaxed);
+                            if output.is_none() || current.as_ref() != Some(endpoint) || restart {
                                 output.take();
                                 let config = device.default_output_config()?;
                                 let stream = match config.sample_format() {
@@ -143,9 +143,9 @@ impl Player {
                                 };
                                 stream.play()?;
                                 output = Some(stream);
-                                current = name;
-                                *output_stats.error.lock().unwrap() = None;
+                                current = Some(endpoint.clone());
                             }
+                            *output_stats.error.lock().unwrap() = None;
                             Ok(())
                         })();
                         if let Some(ready) = ready.take() {
@@ -161,7 +161,11 @@ impl Player {
                         let mut pending = mutex.lock().unwrap();
                         if pending.packets.is_empty() && !pending.closed {
                             pending = wake
-                                .wait_timeout(pending, Duration::from_millis(20))
+                                .wait_timeout_while(
+                                    pending,
+                                    next_check.saturating_duration_since(Instant::now()),
+                                    |q| q.packets.is_empty() && !q.closed,
+                                )
                                 .unwrap()
                                 .0;
                         }
@@ -206,14 +210,13 @@ impl Player {
                                 .fetch_add(frames as u64, Ordering::Relaxed);
                             continue;
                         }
-                        let mut pcm = queue.lock().unwrap();
-                        let dropped = append_pcm(&mut pcm, &samples[..frames * 2]);
+                        let dropped = append_pcm(&queue, &samples[..frames * 2]);
                         output_stats
                             .dropped_samples
                             .fetch_add(dropped as u64, Ordering::Relaxed);
                         output_stats
                             .buffered_samples
-                            .store(pcm.len() as u64, Ordering::Relaxed);
+                            .store(queue.len() as u64, Ordering::Relaxed);
                     }
                 }
             })?;
@@ -223,12 +226,12 @@ impl Player {
             .map_err(anyhow::Error::msg)?;
         Ok(player)
     }
-    pub fn push(&mut self, packet: &[u8]) -> Result<()> {
+    pub fn push(&mut self, packet: Vec<u8>) -> Result<()> {
         let mut pending = self.pending.0.lock().unwrap();
         if pending.closed {
             bail!("音频输出线程已退出");
         }
-        let dropped = pending.push(packet.to_vec(), Instant::now());
+        let dropped = pending.push(packet, Instant::now());
         self.stats
             .dropped_packets
             .fetch_add(dropped, Ordering::Relaxed);
@@ -242,20 +245,28 @@ impl Player {
 fn open<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    queue: Arc<Mutex<VecDeque<[f32; 2]>>>,
+    queue: Arc<ArrayQueue<[f32; 2]>>,
     stats: Arc<AudioStats>,
     failed: Arc<AtomicBool>,
 ) -> Result<cpal::Stream> {
     let channels = config.channels as usize;
     let ratio = 48000. / config.sample_rate.0 as f64;
     let mut position = 0.;
+    let mut front = None;
+    let mut following = None;
     let stream = device.build_output_stream(
         config,
         move |data: &mut [T], _| {
-            let mut frames = queue.lock().unwrap();
+            let mut rendered = 0;
             for output in data.chunks_exact_mut(channels) {
-                let first = frames.front().copied().unwrap_or([0., 0.]);
-                let next = frames.get(1).copied().unwrap_or(first);
+                if front.is_none() {
+                    front = queue.pop();
+                }
+                if following.is_none() && front.is_some() {
+                    following = queue.pop();
+                }
+                let first = front.unwrap_or([0., 0.]);
+                let next = following.unwrap_or(first);
                 let sample = [
                     first[0] + (next[0] - first[0]) * position as f32,
                     first[1] + (next[1] - first[1]) * position as f32,
@@ -270,21 +281,25 @@ fn open<T: SizedSample + FromSample<f32>>(
                     };
                     *out = T::from_sample(value);
                 }
-                if frames.is_empty() {
+                if front.is_none() {
                     position = 0.;
                     continue;
                 }
                 position += ratio;
                 while position >= 1. {
-                    if frames.pop_front().is_some() {
-                        stats.rendered.fetch_add(1, Ordering::Relaxed);
+                    if front.is_some() {
+                        rendered += 1;
+                        front = following.take().or_else(|| queue.pop());
                     }
                     position -= 1.;
                 }
             }
-            stats
-                .buffered_samples
-                .store(frames.len() as u64, Ordering::Relaxed);
+            stats.rendered.fetch_add(rendered, Ordering::Relaxed);
+            stats.buffered_samples.store(
+                (queue.len() + usize::from(front.is_some()) + usize::from(following.is_some()))
+                    as u64,
+                Ordering::Relaxed,
+            );
         },
         move |_| {
             failed.store(true, Ordering::Relaxed);
@@ -319,12 +334,12 @@ mod tests {
     }
     #[test]
     fn pcm_overflow_discards_oldest_and_retains_latest() {
-        let mut queue = VecDeque::new();
+        let queue = ArrayQueue::new(MAX_PCM_FRAMES);
         let samples: Vec<f32> = (0..6000).flat_map(|i| [i as f32; 2]).collect();
-        assert_eq!(append_pcm(&mut queue, &samples), 1200);
+        assert_eq!(append_pcm(&queue, &samples), 1200);
         assert_eq!(queue.len(), MAX_PCM_FRAMES);
-        assert_eq!(queue.front().unwrap()[0], 1200.);
-        assert_eq!(queue.back().unwrap()[0], 5999.);
+        assert_eq!(queue.pop().unwrap()[0], 1200.);
+        assert_eq!(std::iter::from_fn(|| queue.pop()).last().unwrap()[0], 5999.);
     }
     #[test]
     fn rust_decoder_matches_existing_receiver() {
